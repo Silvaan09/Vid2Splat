@@ -1,0 +1,22 @@
+{
+  "title": "Kitchen, from a phone video",
+  "file": "scene.splat",
+  "numSplats": 1000000,
+  "up": [
+    0.0325094573199749,
+    -0.9467108845710754,
+    -0.32043972611427307
+  ],
+  "position": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "lookAt": [
+    -1.7664571512227578,
+    -1.468999111546187,
+    10.251770947591503
+  ],
+  "description": "Trained from a 45-second phone video, with camera poses estimated by vid2sfm instead of COLMAP.",
+  "link": "https://github.com/Silvaan09/Vid2Splat"
+}

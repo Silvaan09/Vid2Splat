@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sfm2splat viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  body { color: #e4e7ea; font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #panel {
+    position: absolute; top: 12px; left: 12px; z-index: 10; max-width: 250px; padding: 12px 14px;
+    background: rgba(18, 22, 27, 0.82); border: 1px solid #2b323a; border-radius: 8px;
+  }
+  #panel h1 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+  #stats { color: #98a2ad; }
+  #description { margin: 4px 0; }
+  #description:empty, #link:empty { display: none; }
+  #link { display: block; margin-bottom: 4px; color: #7cb7ff; overflow-wrap: anywhere; }
+  #panel summary { margin-top: 8px; cursor: pointer; color: #98a2ad; }
+  #panel table { margin-top: 4px; border-spacing: 0; }
+  #panel td { padding: 1px 10px 1px 0; vertical-align: top; }
+  #panel td:first-child { color: #98a2ad; white-space: nowrap; }
+  #message { position: absolute; inset: 0; display: none; place-items: center; padding: 24px; text-align: center; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "@mkkellogg/gaussian-splats-3d": "https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="panel">
+  <h1 id="title">sfm2splat viewer</h1>
+  <p id="description"></p>
+  <a id="link"></a>
+  <div id="stats">Loading…</div>
+  <details open>
+    <summary>Controls</summary>
+    <table>
+      <tr><td>Drag</td><td>Orbit</td></tr>
+      <tr><td>Right-drag</td><td>Pan</td></tr>
+      <tr><td>Wheel</td><td>Zoom</td></tr>
+      <tr><td>Click</td><td>Set the orbit centre</td></tr>
+      <tr><td>P</td><td>Point-cloud mode</td></tr>
+      <tr><td>= / -</td><td>Splat size</td></tr>
+      <tr><td>I</td><td>Info panel (FPS, camera)</td></tr>
+    </table>
+  </details>
+</div>
+<div id="message"></div>
+<script type="module">
+import * as GaussianSplats3D from "@mkkellogg/gaussian-splats-3d";
+
+// The scene description (splat file, camera start, up direction) is a small JSON file.
+// By default scene.json next to this page; ?scene=<url> selects another one.
+const sceneUrl = new URL(new URLSearchParams(location.search).get("scene") ?? "scene.json", location.href);
+
+function fail(text) {
+  const message = document.getElementById("message");
+  message.textContent = text;
+  message.style.display = "grid";
+  document.getElementById("stats").textContent = "";
+}
+
+try {
+  const response = await fetch(sceneUrl);
+  if (!response.ok) throw new Error(`could not load ${sceneUrl.pathname} (HTTP ${response.status})`);
+  const scene = await response.json();
+  document.getElementById("title").textContent = scene.title;
+  document.title = scene.title;
+  // Optional: a line of text and a link to the project page.
+  document.getElementById("description").textContent = scene.description ?? "";
+  if (scene.link && /^https?:\/\//.test(scene.link)) {
+    const link = document.getElementById("link");
+    link.href = scene.link;
+    link.textContent = scene.link.replace(/^https?:\/\//, "");
+  }
+
+  const viewer = new GaussianSplats3D.Viewer({
+    cameraUp: scene.up,
+    initialCameraPosition: scene.position,
+    initialCameraLookAt: scene.lookAt,
+    // Shared memory needs cross-origin isolation headers, which static hosts such as
+    // GitHub Pages do not send. Without it the viewer works everywhere.
+    sharedMemoryForWorkers: false,
+    gpuAcceleratedSort: false,
+  });
+  await viewer.addSplatScene(new URL(scene.file, sceneUrl).href, {
+    showLoadingUI: true,
+    splatAlphaRemovalThreshold: 5,
+  });
+  viewer.start();
+  document.getElementById("stats").textContent = `${scene.numSplats.toLocaleString()} Gaussians`;
+} catch (error) {
+  console.error(error);
+  fail(`Could not show the scene: ${error.message}`);
+}
+</script>
+</body>
+</html>

@@ -10,6 +10,11 @@ visual odometry / SfM pipeline written from scratch instead of COLMAP.
   sfm2splat on a 4 GB laptop GPU.</em>
 </p>
 
+<p align="center">
+  <strong><a href="https://silvaan09.github.io/Vid2Splat/">Fly around this scene in your browser</a></strong>
+  (32 MB download)
+</p>
+
 This repository ties together two standalone projects, included as git submodules:
 
 | Repo | What it does |
@@ -58,17 +63,20 @@ both pose sources see identical images and differ only in poses and points.
   from the pose vid2sfm estimated for that frame.</em>
 </p>
 
-| Step | Result |
-|---|---|
-| Frames | 225 frames from a 45 s 4K video (5 per second) |
-| COLMAP | 212 of 225 frames registered; provides intrinsics and undistorted frames |
-| vid2sfm | 192 of those 212 registered, 23,709 sparse points, 85 s |
-| sfm2splat | 168 training views at 720×1287, 30,000 steps, 74 min, 1.4 GB peak VRAM |
-| 24 held-out frames | PSNR 34.87, SSIM 0.961, LPIPS 0.272 |
+225 frames from a 45 s 4K video, 5 per second. COLMAP registered 212 of them; vid2sfm
+registered 192 of those in 85 s, with camera positions within 0.23% of the scene radius of
+COLMAP's and orientations within 0.12° (median). Both pose sources then trained on the same 168
+frames at 720×1287 and were scored on the same 24 held-out ones:
 
-Video frames are close together, so every held-out frame has near neighbours in the training
-set: these scores are not comparable with the garden scene below. Training the same frames on
-COLMAP's poses, for a direct comparison, is still to do.
+| Pose source | PSNR ↑ | SSIM ↑ | LPIPS ↓ |
+|---|---|---|---|
+| COLMAP | 34.75 | 0.961 | 0.270 |
+| vid2sfm | 34.87 | 0.961 | 0.272 |
+
+Each run: 30,000 steps, a million Gaussians, 1.4 GB peak VRAM. One run per row, so the 0.12 dB
+difference does not mean vid2sfm is better. Video frames are close together, so every held-out
+frame has near neighbours in the training set: these scores are not comparable with the garden
+scene below.
 
 ### Same images, two pose sources
 
@@ -125,14 +133,15 @@ python sfm2splat/scripts/view.py data/myscene/vid2sfm --images data/myscene/colm
     --run sfm2splat/outputs/myscene
 ```
 
-The last command opens the trained scene in the browser. `run_colmap.py` looks for COLMAP on
-the PATH, in `COLMAP_EXE` or at `--colmap`. `--max-width 720` is what fit the portrait video
-above into 4 GB of VRAM.
+The last command opens the trained scene in the browser; with `--site docs` it instead writes a
+static site like the [one linked above](https://silvaan09.github.io/Vid2Splat/), ready for
+GitHub Pages. `run_colmap.py` looks for COLMAP on the PATH, in `COLMAP_EXE` or at `--colmap`.
+`--max-width 720` is what fit the portrait video above into 4 GB of VRAM.
 
 ## Getting the code
 
 ```bash
-git clone --recurse-submodules https://github.com/Silvaan09/vid2splat.git
+git clone --recurse-submodules https://github.com/Silvaan09/Vid2Splat.git
 ```
 
 If you cloned without `--recurse-submodules`:
@@ -149,6 +158,7 @@ vid2splat/
 ├── vid2sfm/      # submodule: video → poses + sparse points
 ├── sfm2splat/    # submodule: poses + images → Gaussian splat
 ├── assets/       # images on this page
+├── docs/         # GitHub Pages site: the browser viewer with the kitchen scene
 ├── data/         # datasets and videos (not committed)
 └── tools/        # local tools such as COLMAP (not committed)
 ```
@@ -160,8 +170,8 @@ vid2splat/
 - [x] Gaussian Splatting training, evaluation, fly-through rendering and a browser viewer
 - [x] COLMAP and vid2sfm poses compared on Mip-NeRF 360 `garden`
 - [x] A phone video trained end to end on vid2sfm poses
-- [ ] The same phone video trained on COLMAP's poses, for a direct comparison
-- [ ] The browser viewer with a demo scene, hosted on GitHub Pages
+- [x] The same phone video trained on COLMAP's poses, for a direct comparison
+- [x] The browser viewer with a demo scene, hosted on GitHub Pages
 - [ ] Stretch: own intrinsics (no COLMAP at all), loop closure, learned features, pose
       refinement during training
 
