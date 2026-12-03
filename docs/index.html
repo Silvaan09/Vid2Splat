@@ -58,11 +58,41 @@ import * as GaussianSplats3D from "@mkkellogg/gaussian-splats-3d";
 // By default scene.json next to this page; ?scene=<url> selects another one.
 const sceneUrl = new URL(new URLSearchParams(location.search).get("scene") ?? "scene.json", location.href);
 
+const stats = document.getElementById("stats");
+
 function fail(text) {
   const message = document.getElementById("message");
   message.textContent = text;
   message.style.display = "grid";
-  document.getElementById("stats").textContent = "";
+  stats.textContent = "";
+}
+
+// The library reports some failures as unhandled rejections instead of rejecting
+// addSplatScene: while loading, show them rather than leaving "Loading…" up forever.
+let loading = true;
+addEventListener("unhandledrejection", (event) => {
+  if (loading) fail(`Could not show the scene: ${event.reason?.message ?? event.reason}`);
+});
+
+// Downloads the splat file here instead of letting the library fetch it. Static hosts such as
+// GitHub Pages send it gzip-compressed with the compressed size as Content-Length; the library
+// sizes its buffer from that header, overflows it and never finishes. A blob URL has the exact
+// size. Returns the blob URL.
+async function downloadSplats(url, expectedBytes) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`could not load ${url.pathname} (HTTP ${response.status})`);
+  const reader = response.body.getReader();
+  const chunks = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.byteLength;
+    stats.textContent =
+      `Downloading… ${Math.round(received / 1e6)} of ${Math.round(expectedBytes / 1e6)} MB`;
+  }
+  return URL.createObjectURL(new Blob(chunks));
 }
 
 try {
@@ -88,12 +118,18 @@ try {
     sharedMemoryForWorkers: false,
     gpuAcceleratedSort: false,
   });
-  await viewer.addSplatScene(new URL(scene.file, sceneUrl).href, {
+  // The .splat format stores 32 bytes per Gaussian.
+  const splatUrl = await downloadSplats(new URL(scene.file, sceneUrl), scene.numSplats * 32);
+  stats.textContent = "Preparing…";
+  await viewer.addSplatScene(splatUrl, {
+    format: GaussianSplats3D.SceneFormat.Splat, // a blob URL has no file extension
     showLoadingUI: true,
     splatAlphaRemovalThreshold: 5,
   });
+  URL.revokeObjectURL(splatUrl);
   viewer.start();
-  document.getElementById("stats").textContent = `${scene.numSplats.toLocaleString()} Gaussians`;
+  stats.textContent = `${scene.numSplats.toLocaleString()} Gaussians`;
+  loading = false;
 } catch (error) {
   console.error(error);
   fail(`Could not show the scene: ${error.message}`);
