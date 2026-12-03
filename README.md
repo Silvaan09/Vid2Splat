@@ -14,11 +14,10 @@ This repository ties together two standalone projects, included as git submodule
 
 | Repo | What it does |
 |---|---|
-| [vid2sfm](https://github.com/Silvaan09/vid2sfm) | Video → camera poses + sparse point cloud, exported in COLMAP format |
-| [sfm2splat](https://github.com/Silvaan09/sfm2splat) | COLMAP-format scene → trained Gaussian Splatting scene, with evaluation |
+| **vid2sfm** | Video → camera poses + sparse point cloud, exported in COLMAP format |
+| **sfm2splat** | COLMAP-format scene → trained Gaussian Splatting scene, with evaluation |
 
-Each one has its own README with the method, full result tables and setup. This page shows how
-they fit together and what comes out at the end.
+This page shows how they fit together and what comes out at the end.
 
 ## How it fits together
 
@@ -90,14 +89,13 @@ only the poses and the sparse points used for initialization differ:
 | vid2sfm (6 min for all 185 poses) | 27.04 | 0.840 | 0.179 |
 
 One run per row, 80 to 84 min of training each with 1.3 GB peak VRAM on a laptop RTX 3050 Ti.
-More detail in [sfm2splat](https://github.com/Silvaan09/sfm2splat#results).
 
 ### Pose accuracy
 
 <table>
   <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/Silvaan09/vid2sfm/main/results/garden_viewer.png" alt="vid2sfm's reconstruction of the garden scene with COLMAP's trajectory overlaid"></td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/Silvaan09/vid2sfm/main/results/freiburg1_xyz_full.png" alt="vid2sfm's trajectory against ground truth on TUM freiburg1_xyz"></td>
+    <td width="50%"><img src="assets/garden_reconstruction.png" alt="vid2sfm's reconstruction of the garden scene with COLMAP's trajectory overlaid"></td>
+    <td width="50%"><img src="assets/tum_trajectory.png" alt="vid2sfm's trajectory against ground truth on TUM freiburg1_xyz"></td>
   </tr>
   <tr>
     <td>Garden: vid2sfm's point cloud and cameras, with COLMAP's trajectory dashed on top. Camera
@@ -108,8 +106,10 @@ More detail in [sfm2splat](https://github.com/Silvaan09/sfm2splat#results).
   </tr>
 </table>
 
-What each stage of vid2sfm contributes (local map, local and global bundle adjustment) is in
-the [vid2sfm results](https://github.com/Silvaan09/vid2sfm#results).
+Each stage of vid2sfm cuts the TUM error: 7.26 cm with two-view initialization and PnP tracking
+alone, 2.65 cm with the local map, 1.05 cm with local bundle adjustment and 0.98 cm with global
+bundle adjustment (ATE RMSE after similarity alignment, measured with
+[evo](https://github.com/MichaelGrupp/evo)).
 
 ## Running it on your own video
 
@@ -167,7 +167,13 @@ vid2splat/
 
 ## Credits
 
-Built on [gsplat](https://github.com/nerfstudio-project/gsplat), [OpenCV](https://opencv.org)
-and [SciPy](https://scipy.org); evaluated on [TUM RGB-D](https://cvg.cit.tum.de/data/datasets/rgbd-dataset)
-(Sturm et al.) and [Mip-NeRF 360](https://jonbarron.info/mipnerf360/) (Barron et al.), with
-[COLMAP](https://colmap.github.io) as the reference. Full credits are in each submodule.
+3D Gaussian Splatting (Kerbl et al., SIGGRAPH 2023), with
+[gsplat](https://github.com/nerfstudio-project/gsplat) for rasterization and densification;
+[OpenCV](https://opencv.org) and [SciPy](https://scipy.org) for vid2sfm;
+[GaussianSplats3D](https://github.com/mkkellogg/GaussianSplats3D) and
+[three.js](https://threejs.org) for the browser viewers;
+[evo](https://github.com/MichaelGrupp/evo) and
+[LPIPS](https://github.com/richzhang/PerceptualSimilarity) for evaluation;
+[TUM RGB-D](https://cvg.cit.tum.de/data/datasets/rgbd-dataset) (Sturm et al.) and
+[Mip-NeRF 360](https://jonbarron.info/mipnerf360/) (Barron et al.) datasets;
+[COLMAP](https://colmap.github.io) as the reference.
