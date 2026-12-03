@@ -3,7 +3,12 @@
 Turn a phone video into a 3D Gaussian Splatting scene, with the camera poses estimated by a
 visual odometry / SfM pipeline written from scratch instead of COLMAP.
 
-> **Status:** work in progress. Results, demo and viewer link will be added here.
+<p align="center">
+  <img src="assets/kitchen_flythrough.gif" width="270" alt="Fly-through of a Gaussian Splatting scene of a kitchen, trained from a phone video">
+  <br>
+  <em>45 seconds of phone video, posed by vid2sfm and trained into a million Gaussians by
+  sfm2splat on a 4 GB laptop GPU.</em>
+</p>
 
 This repository ties together two standalone projects, included as git submodules:
 
@@ -12,9 +17,117 @@ This repository ties together two standalone projects, included as git submodule
 | [vid2sfm](https://github.com/Silvaan09/vid2sfm) | Video → camera poses + sparse point cloud, exported in COLMAP format |
 | [sfm2splat](https://github.com/Silvaan09/sfm2splat) | COLMAP-format scene → trained Gaussian Splatting scene, with evaluation |
 
+Each one has its own README with the method, full result tables and setup. This page shows how
+they fit together and what comes out at the end.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    V[Phone video] --> F[Frames]
+    F --> C[COLMAP]
+    C -- "intrinsics,<br/>undistorted frames" --> S[vid2sfm]
+    S -- "poses + sparse points<br/>(COLMAP format)" --> T[sfm2splat]
+    C -. "reference poses<br/>for comparison" .-> T
+    T --> O["Gaussian splat<br/>viewer · fly-through · metrics"]
+```
+
+1. **vid2sfm** keeps the sharpest frame of each interval, then estimates a pose for every frame
+   and a sparse point cloud: SIFT matching, PnP tracking against a local map, local and global
+   bundle adjustment. The map, keyframing and bundle adjustment are written here; OpenCV
+   supplies SIFT and the two-view, PnP and triangulation solvers.
+2. **sfm2splat** initializes Gaussians from the sparse points, trains them on the frames with
+   [gsplat](https://github.com/nerfstudio-project/gsplat)'s rasterizer, scores the result on
+   held-out frames and exports it for a browser viewer.
+
 The COLMAP file format is the contract between them, so either side can be swapped: COLMAP can
-stand in for `vid2sfm` as the reference pose source, and any splatting code can read what
-`vid2sfm` writes.
+stand in for vid2sfm as the reference pose source, and any splatting code can read what vid2sfm
+writes.
+
+COLMAP still runs once per video: vid2sfm does not estimate camera intrinsics yet, so it takes
+them from COLMAP together with the undistorted frames. That also keeps the comparison fair, since
+both pose sources see identical images and differ only in poses and points.
+
+## Results
+
+### A phone video, end to end
+
+<p align="center">
+  <img src="assets/kitchen_heldout.jpg" alt="Two pairs of images: a held-out frame of the kitchen video next to the trained scene rendered from vid2sfm's pose for that frame">
+  <br>
+  <em>In each pair, left: a video frame held out of training. Right: the trained scene rendered
+  from the pose vid2sfm estimated for that frame.</em>
+</p>
+
+| Step | Result |
+|---|---|
+| Frames | 225 frames from a 45 s 4K video (5 per second) |
+| COLMAP | 212 of 225 frames registered; provides intrinsics and undistorted frames |
+| vid2sfm | 192 of those 212 registered, 23,709 sparse points, 85 s |
+| sfm2splat | 168 training views at 720×1287, 30,000 steps, 74 min, 1.4 GB peak VRAM |
+| 24 held-out frames | PSNR 34.87, SSIM 0.961, LPIPS 0.272 |
+
+Video frames are close together, so every held-out frame has near neighbours in the training
+set: these scores are not comparable with the garden scene below. Training the same frames on
+COLMAP's poses, for a direct comparison, is still to do.
+
+### Same images, two pose sources
+
+<p align="center">
+  <img src="assets/garden_pose_sources.jpg" alt="A held-out view of the garden scene: the photo, the scene trained on COLMAP's poses, and the scene trained on vid2sfm's poses">
+  <br>
+  <em>A held-out view of the garden. Left: photo. Middle: trained on COLMAP's poses. Right:
+  trained on vid2sfm's poses.</em>
+</p>
+
+[Mip-NeRF 360](https://jonbarron.info/mipnerf360/) `garden`, 185 photos at 1297×840. Both runs
+train on the same 161 photos with the same settings and are scored on the same 24 held-out ones;
+only the poses and the sparse points used for initialization differ:
+
+| Pose source | PSNR ↑ | SSIM ↑ | LPIPS ↓ |
+|---|---|---|---|
+| COLMAP (shipped with the dataset) | 27.22 | 0.857 | 0.157 |
+| vid2sfm (6 min for all 185 poses) | 27.04 | 0.840 | 0.179 |
+
+One run per row, 80 to 84 min of training each with 1.3 GB peak VRAM on a laptop RTX 3050 Ti.
+More detail in [sfm2splat](https://github.com/Silvaan09/sfm2splat#results).
+
+### Pose accuracy
+
+<table>
+  <tr>
+    <td width="50%"><img src="https://raw.githubusercontent.com/Silvaan09/vid2sfm/main/results/garden_viewer.png" alt="vid2sfm's reconstruction of the garden scene with COLMAP's trajectory overlaid"></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/Silvaan09/vid2sfm/main/results/freiburg1_xyz_full.png" alt="vid2sfm's trajectory against ground truth on TUM freiburg1_xyz"></td>
+  </tr>
+  <tr>
+    <td>Garden: vid2sfm's point cloud and cameras, with COLMAP's trajectory dashed on top. Camera
+    positions agree within 0.04% of the scene radius, orientations within 0.03° (median).</td>
+    <td><a href="https://cvg.cit.tum.de/data/datasets/rgbd-dataset">TUM RGB-D</a>
+    <code>freiburg1_xyz</code>, colour images only: all 798 frames tracked over 8 m of handheld
+    motion, 0.98 cm ATE RMSE against motion-capture ground truth.</td>
+  </tr>
+</table>
+
+What each stage of vid2sfm contributes (local map, local and global bundle adjustment) is in
+the [vid2sfm results](https://github.com/Silvaan09/vid2sfm#results).
+
+## Running it on your own video
+
+After the setup in both submodules, from this folder:
+
+```bash
+python vid2sfm/scripts/extract_frames.py video.mp4 data/myscene --fps 5
+python vid2sfm/scripts/run_colmap.py data/myscene              # intrinsics, undistorted frames
+python vid2sfm/scripts/run_frames.py data/myscene/colmap --out data/myscene/vid2sfm
+python sfm2splat/scripts/train.py data/myscene/vid2sfm --images data/myscene/colmap/images \
+    --max-width 720 --out sfm2splat/outputs/myscene
+python sfm2splat/scripts/view.py data/myscene/vid2sfm --images data/myscene/colmap/images \
+    --run sfm2splat/outputs/myscene
+```
+
+The last command opens the trained scene in the browser. `run_colmap.py` looks for COLMAP on
+the PATH, in `COLMAP_EXE` or at `--colmap`. `--max-width 720` is what fit the portrait video
+above into 4 GB of VRAM.
 
 ## Getting the code
 
@@ -28,4 +141,33 @@ If you cloned without `--recurse-submodules`:
 git submodule update --init
 ```
 
-Setup instructions are in each submodule's README.
+Setup instructions are in each submodule's README. Both install into the same Python 3.12
+environment; training needs an NVIDIA GPU.
+
+```
+vid2splat/
+├── vid2sfm/      # submodule: video → poses + sparse points
+├── sfm2splat/    # submodule: poses + images → Gaussian splat
+├── assets/       # images on this page
+├── data/         # datasets and videos (not committed)
+└── tools/        # local tools such as COLMAP (not committed)
+```
+
+## Status
+
+- [x] Visual odometry / SfM with a local map and local and global bundle adjustment,
+      benchmarked on TUM RGB-D
+- [x] Gaussian Splatting training, evaluation, fly-through rendering and a browser viewer
+- [x] COLMAP and vid2sfm poses compared on Mip-NeRF 360 `garden`
+- [x] A phone video trained end to end on vid2sfm poses
+- [ ] The same phone video trained on COLMAP's poses, for a direct comparison
+- [ ] The browser viewer with a demo scene, hosted on GitHub Pages
+- [ ] Stretch: own intrinsics (no COLMAP at all), loop closure, learned features, pose
+      refinement during training
+
+## Credits
+
+Built on [gsplat](https://github.com/nerfstudio-project/gsplat), [OpenCV](https://opencv.org)
+and [SciPy](https://scipy.org); evaluated on [TUM RGB-D](https://cvg.cit.tum.de/data/datasets/rgbd-dataset)
+(Sturm et al.) and [Mip-NeRF 360](https://jonbarron.info/mipnerf360/) (Barron et al.), with
+[COLMAP](https://colmap.github.io) as the reference. Full credits are in each submodule.
