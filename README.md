@@ -1,7 +1,6 @@
 # vid2splat
 
-Turn a phone video into a 3D Gaussian Splatting scene, with the camera poses estimated by a
-visual odometry / SfM pipeline written from scratch instead of COLMAP.
+Turn a phone video into a 3D Gaussian Splatting scene, with the camera poses estimated by a visual odometry / SfM pipeline written from scratch instead of COLMAP.
 
 <p align="center">
   <img src="assets/kitchen_flythrough.gif" width="270" alt="Fly-through of a Gaussian Splatting scene of a kitchen, trained from a phone video">
@@ -29,17 +28,18 @@ This page shows how they fit together and what comes out at the end.
 ```mermaid
 flowchart LR
     V[Phone video] --> F[Frames]
-    F --> C[COLMAP]
-    C -- "intrinsics,<br/>undistorted frames" --> S[vid2sfm]
-    S -- "poses + sparse points<br/>(COLMAP format)" --> T[sfm2splat]
+    F --> S[vid2sfm]
+    S -- "focal length, poses,<br/>sparse points<br/>(COLMAP format)" --> T[sfm2splat]
+    F -.-> C[COLMAP]
     C -. "reference poses<br/>for comparison" .-> T
     T --> O["Gaussian splat<br/>viewer · fly-through · metrics"]
 ```
 
-1. **vid2sfm** keeps the sharpest frame of each interval, then estimates a pose for every frame
-   and a sparse point cloud: SIFT matching, PnP tracking against a local map, local and global
-   bundle adjustment. The map, keyframing and bundle adjustment are written here; OpenCV
-   supplies SIFT and the two-view, PnP and triangulation solvers.
+1. **vid2sfm** keeps the sharpest frame of each interval, estimates the camera's focal length
+   from the frames, then a pose for every frame and a sparse point cloud: SIFT matching, PnP
+   tracking against a local map, local and global bundle adjustment, which also refines the
+   focal length. The focal length estimate, map, keyframing and bundle adjustment are written
+   here; OpenCV supplies SIFT and the two-view, PnP and triangulation solvers.
 2. **sfm2splat** initializes Gaussians from the sparse points, trains them on the frames with
    [gsplat](https://github.com/nerfstudio-project/gsplat)'s rasterizer, scores the result on
    held-out frames and exports it for a browser viewer.
@@ -48,9 +48,11 @@ The COLMAP file format is the contract between them, so either side can be swapp
 stand in for vid2sfm as the reference pose source, and any splatting code can read what vid2sfm
 writes.
 
-COLMAP still runs once per video: vid2sfm does not estimate camera intrinsics yet, so it takes
-them from COLMAP together with the undistorted frames. That also keeps the comparison fair, since
-both pose sources see identical images and differ only in poses and points.
+COLMAP is not needed: vid2sfm finds the focal length in the video itself, from how matching
+points move between frames (it assumes the principal point at the image centre and no lens
+distortion, which fits phone video). COLMAP runs only as the reference for the comparisons
+below. For those, vid2sfm can also take COLMAP's intrinsics and undistorted frames, so that both
+pose sources see identical images and differ only in poses and points.
 
 ## Results
 
@@ -70,8 +72,8 @@ frames at 720×1287 and were scored on the same 24 held-out ones:
 
 | Pose source | PSNR ↑ | SSIM ↑ | LPIPS ↓ |
 |---|---|---|---|
-| COLMAP | 34.75 | 0.961 | 0.270 |
-| vid2sfm | 34.87 | 0.961 | 0.272 |
+| COLMAP | 34.75 | 0.961 | **0.270** |
+| vid2sfm | **34.87** | 0.961 | 0.272 |
 
 Each run: 30,000 steps, a million Gaussians, 1.4 GB peak VRAM. One run per row, so the 0.12 dB
 difference does not mean vid2sfm is better. Video frames are close together, so every held-out
@@ -102,12 +104,13 @@ One run per row, 80 to 84 min of training each with 1.3 GB peak VRAM on a laptop
 
 <table>
   <tr>
-    <td width="50%"><img src="assets/garden_reconstruction.png" alt="vid2sfm's reconstruction of the garden scene with COLMAP's trajectory overlaid"></td>
+    <td width="50%"><img src="assets/garden_reconstruction.png" alt="vid2sfm's reconstruction of the garden scene, with its own focal length, and COLMAP's trajectory overlaid"></td>
     <td width="50%"><img src="assets/tum_trajectory.png" alt="vid2sfm's trajectory against ground truth on TUM freiburg1_xyz"></td>
   </tr>
   <tr>
-    <td>Garden: vid2sfm's point cloud and cameras, with COLMAP's trajectory dashed on top. Camera
-    positions agree within 0.04% of the scene radius, orientations within 0.03° (median).</td>
+    <td>Garden: vid2sfm's point cloud and cameras from the photos alone, with COLMAP's trajectory
+    dashed on top. Its focal length is 0.03% from COLMAP's; camera positions agree within 0.06%
+    of the scene radius, orientations within 0.06° (median).</td>
     <td><a href="https://cvg.cit.tum.de/data/datasets/rgbd-dataset">TUM RGB-D</a>
     <code>freiburg1_xyz</code>, colour images only: all 798 frames tracked over 8 m of handheld
     motion, 0.98 cm ATE RMSE against motion-capture ground truth.</td>
@@ -125,18 +128,21 @@ After the setup in both submodules, from this folder:
 
 ```bash
 python vid2sfm/scripts/extract_frames.py video.mp4 data/myscene --fps 5
-python vid2sfm/scripts/run_colmap.py data/myscene              # intrinsics, undistorted frames
-python vid2sfm/scripts/run_frames.py data/myscene/colmap --out data/myscene/vid2sfm
-python sfm2splat/scripts/train.py data/myscene/vid2sfm --images data/myscene/colmap/images \
+python vid2sfm/scripts/run_frames.py data/myscene --images frames --out data/myscene/vid2sfm
+python sfm2splat/scripts/train.py data/myscene/vid2sfm --images data/myscene/frames \
     --max-width 720 --out sfm2splat/outputs/myscene
-python sfm2splat/scripts/view.py data/myscene/vid2sfm --images data/myscene/colmap/images \
+python sfm2splat/scripts/view.py data/myscene/vid2sfm --images data/myscene/frames \
     --run sfm2splat/outputs/myscene
 ```
 
 The last command opens the trained scene in the browser; with `--site docs` it instead writes a
 static site like the [one linked above](https://silvaan09.github.io/Vid2Splat/), ready for
-GitHub Pages. `run_colmap.py` looks for COLMAP on the PATH, in `COLMAP_EXE` or at `--colmap`.
-`--max-width 720` is what fit the portrait video above into 4 GB of VRAM.
+GitHub Pages. `--max-width 720` is what fit the portrait video above into 4 GB of VRAM.
+
+To compare against COLMAP, `vid2sfm/scripts/run_colmap.py data/myscene` writes COLMAP's
+reconstruction to `data/myscene/colmap` (COLMAP on the PATH, in `COLMAP_EXE` or at `--colmap`),
+and `vid2sfm/scripts/compare_poses.py data/myscene/vid2sfm data/myscene/colmap` reports how far
+the two sets of poses are apart.
 
 ## Getting the code
 
@@ -172,8 +178,9 @@ vid2splat/
 - [x] A phone video trained end to end on vid2sfm poses
 - [x] The same phone video trained on COLMAP's poses, for a direct comparison
 - [x] The browser viewer with a demo scene, hosted on GitHub Pages
-- [ ] Stretch: own intrinsics (no COLMAP at all), loop closure, learned features, pose
-      refinement during training
+- [x] Own focal length estimate, so a video goes to a splat without COLMAP
+- [ ] Stretch: loop closure, learned features, pose refinement during training
+- [ ] Future: geometric and colour editing of the trained Gaussian scenes
 
 ## Credits
 
